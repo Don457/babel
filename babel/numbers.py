@@ -1530,7 +1530,7 @@ class NumberPattern:
         # Render scientific notation.
         if self.exp_prec:
             number = ''.join([
-                self._quantize_value(value, locale, frac_prec, group_separator, numbering_system=numbering_system),
+                self._quantize_value(value, locale, frac_prec, group_separator, numbering_system=numbering_system, is_negative=bool(is_negative)),
                 get_exponential_symbol(locale, numbering_system=numbering_system),
                 exp_sign,  # type: ignore  # exp_sign is always defined here
                 self._format_int(str(exp), self.exp_prec[0], self.exp_prec[1], locale, numbering_system=numbering_system),  # type: ignore  # exp is always defined here
@@ -1538,7 +1538,9 @@ class NumberPattern:
 
         # Is it a significant digits pattern?
         elif '@' in self.pattern:
-            text = self._format_significant(value, self.int_prec[0], self.int_prec[1])
+            text = self._format_significant(
+                value, self.int_prec[0], self.int_prec[1], is_negative=bool(is_negative)
+            )
             a, sep, b = text.partition(".")
             number = self._format_int(a, 0, 1000, locale, numbering_system=numbering_system)
             if sep:
@@ -1552,6 +1554,7 @@ class NumberPattern:
                 frac_prec,
                 group_separator,
                 numbering_system=numbering_system,
+                is_negative=bool(is_negative),
             )
 
         retval = ''.join(
@@ -1593,10 +1596,13 @@ class NumberPattern:
     #   - Restore the original position of the decimal point, potentially
     #     padding with zeroes on either side
     #
-    def _format_significant(self, value: decimal.Decimal, minimum: int, maximum: int) -> str:
+    def _format_significant(
+        self, value: decimal.Decimal, minimum: int, maximum: int, *, is_negative: bool = False
+    ) -> str:
         exp = value.adjusted()
         scale = maximum - 1 - exp
-        digits = str(value.scaleb(scale).quantize(decimal.Decimal(1)))
+        signed_value = -value if is_negative else value
+        digits = str(abs(signed_value.scaleb(scale).quantize(decimal.Decimal(1))))
         if scale <= 0:
             result = digits + '0' * -scale
         else:
@@ -1641,12 +1647,13 @@ class NumberPattern:
         group_separator: bool,
         *,
         numbering_system: Literal["default"] | str,
+        is_negative: bool = False,
     ) -> str:
         # If the number is +/-Infinity, we can't quantize it
         if value.is_infinite():
             return get_infinity_symbol(locale, numbering_system=numbering_system)
         quantum = get_decimal_quantum(frac_prec[1])
-        rounded = value.quantize(quantum)
+        rounded = abs((-value if is_negative else value).quantize(quantum))
         a, sep, b = f"{rounded:f}".partition(".")
         integer_part = a
         if group_separator:

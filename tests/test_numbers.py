@@ -248,6 +248,22 @@ def test_format_decimal_quantization():
             '0.9999999999', locale=locale_code, decimal_quantization=False).endswith('9999999999') is True
 
 
+@pytest.mark.parametrize(('rounding', 'expected'), [
+    (decimal.ROUND_CEILING, '-100'),
+    (decimal.ROUND_FLOOR, '-101'),
+    (decimal.ROUND_UP, '-101'),
+    (decimal.ROUND_DOWN, '-100'),
+])
+def test_format_decimal_negative_rounding(rounding, expected):
+    # Directional rounding modes must apply to the signed value, not
+    # to its absolute value (issue #1096).
+    with decimal.localcontext(decimal.Context(rounding=rounding)):
+        assert numbers.format_decimal(
+            -100.75, format='#', locale='en_US') == expected
+        assert numbers.format_decimal(
+            -100.75, format='@@@', locale='en_US') == expected
+
+
 def test_format_currency():
     assert (numbers.format_currency(1099.98, 'USD', locale='en_US')
             == '$1,099.98')
