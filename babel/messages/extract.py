@@ -570,6 +570,11 @@ def extract_python(
     buf = []
     messages = []
     translator_comments = []
+    # Contexts of outer calls suspended while a gettext call nested
+    # inside another call is extracted, and results of such nested
+    # calls, yielded after the outermost call to keep source order.
+    saved_contexts = []
+    pending_results = []
     in_def = in_translator_comments = False
     comment_tag = None
 
@@ -631,12 +636,18 @@ def extract_python(
                         # to start this message's translation call is.
                         translator_comments.clear()
 
-                yield (
+                result = (
                     message_lineno,
                     funcname,
                     messages,
                     [comment[1] for comment in translator_comments],
                 )
+                if saved_contexts:
+                    pending_results.append(result)
+                else:
+                    yield result
+                    yield from pending_results
+                    pending_results.clear()
 
                 funcname = lineno = message_lineno = None
                 call_stack.clear()
@@ -645,6 +656,16 @@ def extract_python(
                 in_translator_comments = False
                 if nested:
                     funcname = value
+                elif saved_contexts:
+                    (
+                        funcname,
+                        call_stack,
+                        buf,
+                        messages,
+                        message_lineno,
+                        translator_comments,
+                        in_translator_comments,
+                    ) = saved_contexts.pop()
             elif tok == STRING:
                 val = _parse_python_string(value, encoding, future_flags)
                 if val is not None:
@@ -686,6 +707,26 @@ def extract_python(
 
             elif tok != NL and not message_lineno:
                 message_lineno = lineno
+        elif len(call_stack) > 1 and tok == NAME and value in keywords:
+            # A gettext call nested inside another call, e.g.
+            # _("outer", wrap(_("inner"))). Suspend the outer call
+            # and extract the inner one; it resumes afterwards.
+            saved_contexts.append((
+                funcname,
+                call_stack,
+                buf,
+                messages,
+                message_lineno,
+                translator_comments,
+                in_translator_comments,
+            ))
+            funcname = value
+            call_stack = []
+            buf = []
+            messages = []
+            message_lineno = None
+            translator_comments = []
+            in_translator_comments = False
         elif len(call_stack) > 1 and tok == OP and (value == ')' or value == ']'):
             call_stack.pop()
         elif funcname and not call_stack:

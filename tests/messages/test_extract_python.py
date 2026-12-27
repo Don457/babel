@@ -505,3 +505,21 @@ _('Armin'))
     assert messages[6][3] == []
     assert messages[7][2] == 'Armin'
     assert messages[7][3] == []
+
+
+def test_deeply_nested_messages():
+    # Gettext calls nested inside another call within a gettext call
+    # must be extracted too (issue #1125).
+    buf = BytesIO(b"""\
+_(
+    "dummy",
+    nested_call(
+        _("deeply nested call")
+    )
+)
+""")
+    messages = list(extract.extract_python(buf, ('_',), [], {}))
+    assert messages == [
+        (2, '_', ('dummy', None), []),
+        (4, '_', 'deeply nested call', []),
+    ]
